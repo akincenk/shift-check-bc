@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from . import esa
-from .hours import hm, week_start
+from .hours import hm
 from .schedule import Shift, minutes_between
 
 
@@ -120,23 +120,40 @@ def rest_between_shifts(shifts: list[Shift]) -> list[Finding]:
     return out
 
 
-def weekly_rest(shifts: list[Shift]) -> list[Finding]:
+WEEK_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _longest_free(shifts: list[Shift], w_start: datetime, w_end: datetime) -> int:
+    """Longest run of minutes inside [w_start, w_end) not covered by a shift. Time outside the file is free."""
+    cursor, longest = w_start, 0
+    for shift in sorted(shifts, key=lambda s: s.start):
+        if shift.end <= w_start or shift.start >= w_end:
+            continue
+        longest = max(longest, minutes_between(cursor, max(cursor, shift.start)))
+        cursor = max(cursor, shift.end)
+    return max(longest, minutes_between(cursor, w_end) if cursor < w_end else 0)
+
+
+def weekly_rest(shifts: list[Shift], week: str = "sunday") -> list[Finding]:
     """s. 36(1): 32 consecutive hours free each week, or time and a half for work in that period.
 
-    Weeks are the Sunday-to-Saturday overtime weeks. Time outside the schedule counts as free.
+    For s. 36 the Act lets a week start on any day (s. 1, "week" (c)), so ``week`` is the start day,
+    Sunday by default. A shift that runs into the week from the week before counts, cut at the edge.
+    ``week="rolling"`` checks every 7 days starting at midnight within the schedule and reports the
+    worst one per person.
     """
+    if week == "rolling":
+        return _weekly_rest_rolling(shifts)
+    first_day = WEEK_DAYS.index(week)
     by_week: dict[tuple[str, date], list[Shift]] = defaultdict(list)
     for shift in shifts:
-        by_week[(shift.employee, week_start(shift.day))].append(shift)
+        last = (shift.end - timedelta(minutes=1)).date()
+        for day in {shift.day, last}:
+            by_week[(shift.employee, day - timedelta(days=(day.weekday() - first_day) % 7))].append(shift)
     out = []
     for (employee, start), items in sorted(by_week.items()):
         w_start = datetime.combine(start, datetime.min.time())
-        w_end = w_start + timedelta(days=7)
-        cursor, longest = w_start, 0
-        for shift in sorted(items, key=lambda s: s.start):
-            longest = max(longest, minutes_between(cursor, max(cursor, shift.start)))
-            cursor = max(cursor, shift.end)
-        longest = max(longest, minutes_between(cursor, w_end) if cursor < w_end else 0)
+        longest = _longest_free(items, w_start, w_start + timedelta(days=7))
         if longest < esa.WEEKLY_REST_MIN:
             out.append(
                 Finding(
@@ -146,6 +163,39 @@ def weekly_rest(shifts: list[Shift]) -> list[Finding]:
                     employee,
                     start,
                     f"week of {start}: longest time off is {hm(longest)}, not 32 h; "
+                    "work in the missing rest period is paid at time and a half",
+                )
+            )
+    return out
+
+
+def _weekly_rest_rolling(shifts: list[Shift]) -> list[Finding]:
+    if not shifts:
+        return []
+    first = min(s.day for s in shifts)
+    last = max(s.day for s in shifts)
+    starts = [first + timedelta(days=i) for i in range(max((last - first).days - 5, 1))]
+    by_employee: dict[str, list[Shift]] = defaultdict(list)
+    for shift in shifts:
+        by_employee[shift.employee].append(shift)
+    out = []
+    for employee, items in sorted(by_employee.items()):
+        free = []
+        for day in starts:
+            w_start = datetime.combine(day, datetime.min.time())
+            free.append((_longest_free(items, w_start, w_start + timedelta(days=7)), day))
+        short = sum(1 for minutes, _ in free if minutes < esa.WEEKLY_REST_MIN)
+        longest, day = min(free)
+        if short:
+            out.append(
+                Finding(
+                    "pay",
+                    "weekly-rest",
+                    "s. 36(1)",
+                    employee,
+                    day,
+                    f"7 days from {day} to {day + timedelta(days=6)}: longest time off is {hm(longest)}, not 32 h "
+                    f"({short} of {len(starts)} rolling weeks short); "
                     "work in the missing rest period is paid at time and a half",
                 )
             )
@@ -195,13 +245,13 @@ def minimum_wage(shifts: list[Shift], wages: dict[str, str]) -> list[Finding]:
     return out
 
 
-def check(shifts: list[Shift], wages: dict[str, str] | None = None) -> list[Finding]:
+def check(shifts: list[Shift], wages: dict[str, str] | None = None, rest_week: str = "sunday") -> list[Finding]:
     """Run every check and return the findings sorted by employee and day."""
     findings = [
         *meal_breaks(shifts),
         *split_shifts(shifts),
         *rest_between_shifts(shifts),
-        *weekly_rest(shifts),
+        *weekly_rest(shifts, rest_week),
         *minimum_daily_pay(shifts),
         *(minimum_wage(shifts, wages) if wages else []),
     ]

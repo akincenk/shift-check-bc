@@ -85,3 +85,39 @@ def test_example_schedule(examples):
         ("E103", "minimum-wage"),
         ("E103", "weekly-rest"),
     }
+
+
+def _closing_week(first_day: str, night_before: bool):
+    start = date.fromisoformat(first_day)
+    shifts = [make_shift("N1", str(start + timedelta(days=i)), "14:00", "22:30", "18:00-18:30") for i in range(1, 7)]
+    if night_before:
+        shifts.append(make_shift("N1", str(start - timedelta(days=1)), "22:00", "08:00", "02:00-02:30"))
+    return shifts
+
+
+def test_weekly_rest_counts_night_shift_from_the_week_before():
+    # Sunday 2026-12-06 to Monday 14:00 is 38 h free, but the Saturday night shift ends Sunday 08:00: 30 h
+    assert weekly_rest(_closing_week("2026-12-06", night_before=False)) == []
+    [f] = weekly_rest(_closing_week("2026-12-06", night_before=True))
+    assert f.day == date(2026, 12, 6) and "30 h" in f.message
+
+
+def test_weekly_rest_week_can_start_on_another_day():
+    sunday = date(2026, 11, 15)
+    shifts = [make_shift("E1", str(sunday + timedelta(days=i)), "09:00", "17:00") for i in range(6)]  # Sun-Fri
+    # Sunday weeks: Friday 17:00 to the end of Saturday is 31 h
+    assert [f.day for f in weekly_rest(shifts)] == [sunday]
+    # Saturday weeks: Saturday 00:00 to Sunday 09:00 is 33 h
+    assert weekly_rest(shifts, "saturday") == []
+
+
+def test_weekly_rest_rolling_reports_worst_window():
+    # Wednesday to the next Tuesday, seven days in a row. Each Sunday week has 32 h free, a rolling week does not.
+    wednesday = date(2026, 11, 18)
+    shifts = [make_shift("E1", str(wednesday + timedelta(days=i)), "09:00", "17:00") for i in range(7)]
+    assert weekly_rest(shifts) == []
+    [f] = weekly_rest(shifts, "rolling")
+    assert f.day == wednesday and "longest time off is 16 h" in f.message
+    assert "(1 of 1 rolling weeks short)" in f.message
+    assert weekly_rest(shifts, "wednesday")[0].day == wednesday
+    assert weekly_rest([make_shift("E2", "2026-11-16", "09:00", "17:00")], "rolling") == []
