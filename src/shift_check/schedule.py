@@ -104,6 +104,15 @@ def make_shift(employee: str, day: str, start: str, end: str, breaks: str = "", 
     return Shift(employee.strip(), s, e, tuple(parsed), line)
 
 
+def _blank(row: dict) -> bool:
+    """A row where every cell is empty, like the ``,,,,`` rows a spreadsheet export leaves at the end.
+
+    Cells past the header land under the key None as a list; a row with text there is not blank.
+    """
+    extra = row.get(None) or []
+    return not any((v or "").strip() for k, v in row.items() if k is not None) and not any(x.strip() for x in extra)
+
+
 def load_schedule(path: str | Path) -> list[Shift]:
     """Read shifts from a CSV with columns employee, date, start, end and optional breaks."""
     shifts: list[Shift] = []
@@ -119,6 +128,8 @@ def load_schedule(path: str | Path) -> list[Shift]:
         reader.fieldnames = names
         for row in reader:
             num = reader.line_num
+            if _blank(row):
+                continue
             row = {k: (v or "").strip() for k, v in row.items() if k}
             if not row["employee"]:
                 errors.append(f"line {num}: empty employee")
@@ -157,6 +168,8 @@ def load_wages(path: str | Path) -> dict[str, str]:
             raise ScheduleError([f"{path}: needs columns employee and hourly_wage"])
         reader.fieldnames = names
         for row in reader:
+            if _blank(row):
+                continue
             employee, wage = (row.get("employee") or "").strip(), (row.get("hourly_wage") or "").strip()
             if not re.fullmatch(r"\d+(\.\d{1,2})?", wage):
                 errors.append(f"{path} line {reader.line_num}: hourly_wage {wage!r} is not an amount like 19.50")

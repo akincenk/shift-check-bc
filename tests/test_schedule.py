@@ -68,3 +68,20 @@ def test_wages(examples, write):
     assert len(info.value.errors) == 2
     with pytest.raises(ScheduleError, match="needs columns"):
         load_wages(write("w.csv", "employee,wage\nE1,20\n"))
+
+
+def test_blank_rows_are_skipped(write):
+    path = write(
+        "s.csv",
+        "employee,date,start,end,breaks\n,,,,\nE1,2026-11-16,09:00,10:00,\n , , ,,\n,,,,\n",
+    )
+    shifts = load_schedule(path)
+    assert [s.line for s in shifts] == [3]
+    wages = load_wages(write("w.csv", "employee,hourly_wage\nE1,19.00\n,\n"))
+    assert wages == {"E1": "19.00"}
+
+
+def test_row_with_text_only_past_the_header_is_not_blank(write):
+    path = write("s.csv", "employee,date,start,end\nE1,2026-11-16,09:00,10:00\n,,,,oops\n")
+    with pytest.raises(ScheduleError, match="line 3: empty employee"):
+        load_schedule(path)
