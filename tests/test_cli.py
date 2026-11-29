@@ -33,3 +33,12 @@ def test_clean_schedule_exit_0(write, capsys):
 def test_bad_input_exit_2(write, capsys):
     assert main(["check", str(write("s.csv", "employee,date,start,end\nE1,x,09:00,10:00\n"))]) == 2
     assert "not YYYY-MM-DD" in capsys.readouterr().err
+
+
+def test_rest_week_option(write, capsys):
+    rows = "".join(f"E1,2026-11-{d},09:00,17:00,12:00-12:30\n" for d in range(18, 25))  # Wed to Tue
+    path = write("s.csv", "employee,date,start,end,breaks\n" + rows)
+    assert main(["check", str(path)]) == 0
+    assert "s. 36(1)" not in capsys.readouterr().out
+    assert main(["check", str(path), "--rest-week", "rolling"]) == 0  # a pay note, not a violation
+    assert "rolling weeks short" in capsys.readouterr().out

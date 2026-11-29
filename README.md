@@ -61,6 +61,8 @@ E102      2026-11-15  17 h 30 min  16 h 30 min  1 h         0 h  328.50
 E103      2026-11-15  45 h         40 h         5 h         0 h  855.00
 ```
 
+`--rest-week` sets the day the week starts for the 32-hour weekly rest check (`sunday` by default, any day from `monday` to `saturday`), or `rolling` to check every 7 days in a row that start at midnight within the schedule and report the worst one per person.
+
 The exit code is `0` when there are no violations, `1` when there are, and `2` for bad input, so it can run in a script or a CI job that checks a schedule file. `--format csv` and `--format json` give machine-readable output. `shift-check hours` prints only the weekly table.
 
 ### Schedule file
@@ -85,7 +87,7 @@ E102,2026-11-21,15:00,20:00,
 
 Some rules need a choice where the Act does not spell out the detail. The choices are:
 
-- **Day and week.** Hours count towards the day the shift starts, following the definition of "day" for shifts over midnight. Overtime weeks start on Sunday, as the definition of "week" says for overtime. The weekly rest check uses the same Sunday weeks, and time outside the schedule file counts as free.
+- **Day and week.** Hours count towards the day the shift starts, following the definition of "day" for shifts over midnight. Overtime weeks start on Sunday, as the definition of "week" says for overtime. For s. 36 the Act lets the week start on any day, so the weekly rest check uses Sunday weeks unless `--rest-week` says otherwise. A shift that runs into the week from the week before counts up to the edge of the week, and time outside the schedule file counts as free. `--rest-week rolling` is the strictest reading: every run of 7 days must have 32 hours free.
 - **Split shift.** The Act does not define it. Here, parts on the same day with less than 8 hours between them form one split shift. With 8 hours or more between them they are two shifts, and s. 36(2) is met.
 - **Short breaks.** A break under 30 minutes is not a meal break, so the 5-hour count does not restart at it. The time is still taken off the hours worked, because the file says it is unpaid.
 - **Meal breaks on call.** If staff must stay available during a meal break, s. 32(2) says it counts as time worked. Leave such breaks out of the `breaks` column.

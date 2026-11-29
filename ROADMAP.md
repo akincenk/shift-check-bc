@@ -2,6 +2,8 @@
 
 Planned work after the first version, roughly in order. Estimates are for one person and include tests and docs. Each item has a GitHub issue. Any new rule must cite the section of the Employment Standards Act or Regulation it comes from, checked on BC Laws. Total: about 29 hours.
 
+Done: #3 rest period week start.
+
 ## 1. Statutory holidays (4 h)
 
 Add the statutory holidays listed in s. 1 of the Act (New Year's Day through Christmas Day) with their dates per year, and flag work on them. Implement eligibility and pay from Part 5 of the Act, quoting each section from BC Laws in the code. Eligibility depends on past shifts, so accept an optional history file.
@@ -10,7 +12,7 @@ Add the statutory holidays listed in s. 1 of the Act (New Year's Day through Chr
 
 Support s. 37 averaging agreements: per-employee settings in a TOML file, overtime computed over the averaging period instead of daily and weekly, and the limits in s. 37 checked. Read s. 37 on BC Laws first and quote the limits in the code.
 
-## 3. Rest period week start (1.5 h)
+## 3. Rest period week start (1.5 h), done
 
 For s. 36(1) the Act allows a week to start on any day. Let the employer choose the start day for the weekly rest check, and add a rolling 7-day mode that reports the worst window.
 
