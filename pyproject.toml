@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "shift-check-bc"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Check a staff schedule against the hours of work and overtime rules of the BC Employment Standards Act."
 readme = "README.md"
 license = "MIT"
