@@ -8,7 +8,7 @@ import json
 import sys
 from dataclasses import asdict
 
-from .checks import check
+from .checks import WEEK_DAYS, check
 from .hours import hm, weeks
 from .schedule import ScheduleError, load_schedule, load_wages
 
@@ -31,7 +31,7 @@ def _table(rows: list[list[str]]) -> str:
 def cmd_check(args: argparse.Namespace) -> int:
     shifts = load_schedule(args.schedule)
     wages = load_wages(args.wages) if args.wages else None
-    findings = check(shifts, wages)
+    findings = check(shifts, wages, args.rest_week)
     week_list = weeks(shifts, wages)
     violations = sum(1 for f in findings if f.kind == "violation")
     if args.format == "json":
@@ -77,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--wages", help="CSV with employee, hourly_wage (enables pay and minimum wage checks)")
         if name == "check":
             p.add_argument("--format", choices=["text", "csv", "json"], default="text")
+            p.add_argument(
+                "--rest-week",
+                choices=[*WEEK_DAYS, "rolling"],
+                default="sunday",
+                help="day the week starts for the 32-hour weekly rest check, or 'rolling' for every 7 days",
+            )
         p.set_defaults(func=func)
     return parser
 
