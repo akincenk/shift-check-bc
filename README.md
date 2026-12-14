@@ -76,10 +76,12 @@ E102,2026-11-21,15:00,20:00,
 ```
 
 - `employee` is any ID. Use IDs, not names, if the file leaves your computer.
-- Times are 24-hour local times. An end time that is not after the start ends the next day.
+- Times are local times, like `07:30`. Times saved from a spreadsheet also work: `7:30:00`, `7:30 PM` or `7:30 p.m.`, and `24:00` as an end time. Seconds other than `:00` are refused. An end time that is not after the start ends the next day.
 - `breaks` lists unpaid breaks separated by `;`. Breaks of 30 minutes or more are meal breaks.
 - Two rows for the same person on the same day, less than 8 hours apart, are one split shift.
 - Every bad line is reported with its line number, and overlapping shifts for one person are refused.
+
+[`examples/cafe-export.csv`](examples/cafe-export.csv) is a made-up two-week schedule for a 12-person cafe with times in the forms a spreadsheet saves them.
 
 `--wages` takes a CSV with `employee,hourly_wage` to add gross pay and the minimum wage check.
 
