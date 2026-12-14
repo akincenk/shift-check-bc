@@ -1,7 +1,8 @@
 """Reading a staff schedule from CSV.
 
 Times are local wall-clock times. A shift whose end time is not after its start time ends the next
-day, so ``22:00`` to ``06:00`` is an eight-hour night shift.
+day, so ``22:00`` to ``06:00`` is an eight-hour night shift. Spreadsheet exports are read too: seconds
+(``7:00:00``), 12-hour times (``9:00 PM``, ``9:00 p.m.``) and ``24:00`` as an end time.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 MAX_ERRORS_SHOWN = 10
-_TIME = re.compile(r"(\d{1,2}):(\d{2})")
+_TIME = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?m\.?)?", re.IGNORECASE)
+_ACCEPTED = "use a time like 07:30, 7:30:00 or 7:30 PM"
 
 
 class ScheduleError(ValueError):
@@ -63,14 +65,23 @@ def minutes_between(a: datetime, b: datetime) -> int:
     return int((b - a).total_seconds() // 60)
 
 
-def parse_time(text: str) -> time:
+def parse_time(text: str, end: bool = False) -> timedelta:
+    """Time of day as the offset from midnight. ``24:00`` is allowed only when ``end`` is true."""
     match = _TIME.fullmatch(text.strip())
     if match is None:
-        raise ValueError(f"time {text!r} is not HH:MM")
-    hour, minute = int(match[1]), int(match[2])
-    if hour > 23 or minute > 59:
+        raise ValueError(f"time {text!r} is not a time; {_ACCEPTED}")
+    hour, minute, second, ampm = int(match[1]), int(match[2]), match[3], match[4]
+    if second is not None and int(second) != 0:
+        raise ValueError(f"time {text!r} has seconds; only whole minutes are used")
+    if ampm:
+        if not 1 <= hour <= 12:
+            raise ValueError(f"time {text!r}: with AM or PM the hour must be 1 to 12")
+        hour = hour % 12 + (12 if ampm.lower() == "p" else 0)
+    if minute > 59 or hour > 24 or (hour == 24 and (minute or ampm)):
         raise ValueError(f"time {text!r} is out of range")
-    return time(hour, minute)
+    if hour == 24 and not end:
+        raise ValueError(f"time {text!r}: 24:00 can only end a shift or break; write 00:00 on the next day")
+    return timedelta(hours=hour, minutes=minute)
 
 
 def make_shift(employee: str, day: str, start: str, end: str, breaks: str = "", line: int = 0) -> Shift:
@@ -79,8 +90,9 @@ def make_shift(employee: str, day: str, start: str, end: str, breaks: str = "", 
         d = date.fromisoformat(day.strip())
     except ValueError:
         raise ValueError(f"date {day!r} is not YYYY-MM-DD") from None
-    s = datetime.combine(d, parse_time(start))
-    e = datetime.combine(d, parse_time(end))
+    midnight = datetime.combine(d, time())
+    s = midnight + parse_time(start)
+    e = midnight + parse_time(end, end=True)
     if e == s:
         raise ValueError("start and end are the same time")
     if e < s:
@@ -90,10 +102,10 @@ def make_shift(employee: str, day: str, start: str, end: str, breaks: str = "", 
         if part.count("-") != 1:
             raise ValueError(f"break {part!r} is not HH:MM-HH:MM")
         a_text, b_text = part.split("-")
-        a = datetime.combine(d, parse_time(a_text))
+        a = midnight + parse_time(a_text)
         if a < s:
             a += timedelta(days=1)
-        b = datetime.combine(a.date(), parse_time(b_text))
+        b = datetime.combine(a.date(), time()) + parse_time(b_text, end=True)
         if b <= a:
             b += timedelta(days=1)
         if not (s < a and b < e):
