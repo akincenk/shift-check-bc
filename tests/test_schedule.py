@@ -22,6 +22,10 @@ def test_night_shift_ends_next_day_and_belongs_to_start_day():
     "args,message",
     [
         (("2026-13-01", "09:00", "10:00"), "not YYYY-MM-DD"),
+        (("2027-02-29 0:00", "09:00", "10:00"), "not YYYY-MM-DD"),
+        (("2027-01-04 06:30", "09:00", "10:00"), "not YYYY-MM-DD"),
+        (("2027-01-04 00:00:01", "09:00", "10:00"), "not YYYY-MM-DD"),
+        (("2027-01-04 24:00", "09:00", "10:00"), "not YYYY-MM-DD"),
         (("2026-11-16", "9am", "10:00"), "use a time like 07:30"),
         (("2026-11-16", "24:00", "10:00"), "can only end a shift"),
         (("2026-11-16", "25:00", "10:00"), "out of range"),
@@ -39,6 +43,26 @@ def test_night_shift_ends_next_day_and_belongs_to_start_day():
 def test_make_shift_errors(args, message):
     with pytest.raises(ValueError, match=message):
         make_shift("E1", *args)
+
+
+@pytest.mark.parametrize("midnight", ["0:00", "00:00", "0:00:00", "00:00:00"])
+def test_spreadsheet_date_with_midnight(midnight):
+    s = make_shift("C02", f"2027-01-04 {midnight}", "6:30 AM", "3:00 PM")
+    assert s.start == datetime(2027, 1, 4, 6, 30)
+    assert s.end == datetime(2027, 1, 4, 15, 0)
+
+
+def test_load_reports_only_the_ambiguous_date(write):
+    path = write(
+        "s.csv",
+        "employee,date,start,end,breaks\nC01,1/4/2027,6:00:00,14:30:00,\nC02,2027-01-04 0:00:00,6:30 AM,3:00 PM,\n",
+    )
+    with pytest.raises(ScheduleError) as info:
+        load_schedule(path)
+    assert len(info.value.errors) == 1
+    error = info.value.errors[0]
+    assert "line 2: date '1/4/2027'" in error
+    assert "ambiguous" in error and "format the column as YYYY-MM-DD before saving" in error
 
 
 @pytest.mark.parametrize(
