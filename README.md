@@ -76,6 +76,7 @@ E102,2026-11-21,15:00,20:00,
 ```
 
 - `employee` is any ID. Use IDs, not names, if the file leaves your computer.
+- Format the `date` column as `YYYY-MM-DD` before saving. Only midnight can follow the date, as in `2027-01-04 0:00:00`. The reader rejects dates like `1/4/2027` because they could mean January 4 or April 1.
 - Times are local times, like `07:30`. Times saved from a spreadsheet also work: `7:30:00`, `7:30 PM` or `7:30 p.m.`, and `24:00` as an end time. Seconds other than `:00` are refused. An end time that is not after the start ends the next day.
 - `breaks` lists unpaid breaks separated by `;`. Breaks of 30 minutes or more are meal breaks.
 - Two rows for the same person on the same day, less than 8 hours apart, are one split shift.

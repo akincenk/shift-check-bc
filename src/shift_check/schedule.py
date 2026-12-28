@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 MAX_ERRORS_SHOWN = 10
+_DATE_WITH_MIDNIGHT = re.compile(r"(\d{4}-\d{2}-\d{2}) +00?:00(?::00)?")
 _TIME = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?m\.?)?", re.IGNORECASE)
 _ACCEPTED = "use a time like 07:30, 7:30:00 or 7:30 PM"
 
@@ -84,13 +85,25 @@ def parse_time(text: str, end: bool = False) -> timedelta:
     return timedelta(hours=hour, minutes=minute)
 
 
+def _parse_date(day: str) -> date:
+    """A spreadsheet may append midnight to a date cell. Never discard a shift time."""
+    text = day.strip()
+    if match := _DATE_WITH_MIDNIGHT.fullmatch(text):
+        text = match[1]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        if "/" in text:
+            raise ValueError(
+                f"date {day!r} uses slashes, which can make the day and month ambiguous. "
+                "Please format the column as YYYY-MM-DD before saving"
+            ) from None
+        raise ValueError(f"date {day!r} is not YYYY-MM-DD") from None
+
+
 def make_shift(employee: str, day: str, start: str, end: str, breaks: str = "", line: int = 0) -> Shift:
     """Build a shift from text fields, as they appear in the CSV. Raises ValueError with a readable message."""
-    try:
-        d = date.fromisoformat(day.strip())
-    except ValueError:
-        raise ValueError(f"date {day!r} is not YYYY-MM-DD") from None
-    midnight = datetime.combine(d, time())
+    midnight = datetime.combine(_parse_date(day), time())
     s = midnight + parse_time(start)
     e = midnight + parse_time(end, end=True)
     if e == s:
