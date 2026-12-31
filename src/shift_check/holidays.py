@@ -71,10 +71,10 @@ def _between(first: date, last: date) -> dict[date, str]:
 def _needed_from(holiday: date) -> date:
     """The first day whose shifts matter for this holiday.
 
-    That is the Sunday of the week the 30 days start in, because weekly overtime is left out of an
+    That is the Sunday of the week with the day before the 30 days, because weekly overtime is left out of an
     average day's pay. A holiday inside the 30 days is a paid day itself, so its own 30 days count too.
     """
-    start = week_start(holiday - WINDOW)
+    start = week_start(holiday - WINDOW - ONE_DAY)  # the night shift into the first of the 30 days too
     return min([start, *(_needed_from(p) for p in _between(holiday - WINDOW, holiday - ONE_DAY))])
 
 

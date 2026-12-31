@@ -219,6 +219,21 @@ def test_missing_history_is_not_a_no():
     assert h.entitled is None and "no shifts on file between 2026-12-08 and 2026-12-27" in h.reason
 
 
+def test_history_from_the_asked_day_gives_the_same_amount():
+    # The 30 days before Canada Day 2025, a Tuesday, start on Sunday June 1, with a night shift running into it.
+    past = [
+        *shifts(date(2025, 4, 1), date(2025, 5, 29), {0, 1, 2, 3}),
+        make_shift("E1", "2025-05-31", "22:00", "06:00"),
+        *shifts(date(2025, 6, 1), date(2025, 6, 29), {6, 0, 1, 2, 3}),
+    ]
+    week = shifts(date(2025, 6, 30), date(2025, 7, 3))
+    [h] = holiday_pay(week, past)
+    assert h.amount(Decimal("20")) == Decimal("165.45")
+    assert holiday_pay(week, [s for s in past if s.day >= date(2025, 5, 25)]) == [h]
+    [late] = holiday_pay(week, [s for s in past if s.day >= date(2025, 6, 1)])
+    assert late.average is None and "from 2025-05-25 on" in late.reason
+
+
 def test_history_that_overlaps_the_schedule_is_not_counted_twice():
     past = shifts(date(2026, 11, 22), date(2026, 12, 26), {0, 1, 2, 3, 4})
     week = shifts(date(2026, 12, 27), date(2027, 1, 2), {0, 1, 2, 3, 4})
