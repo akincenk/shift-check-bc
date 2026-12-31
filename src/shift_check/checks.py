@@ -5,18 +5,20 @@ Two kinds of finding:
 - ``violation``: the schedule breaks a rule and should be changed (meal breaks, split shifts,
   rest between shifts, minimum wage).
 - ``pay``: the schedule is allowed but costs extra or has a pay floor (missing weekly rest is paid
-  at time and a half, a short shift is paid at least 2 hours).
+  at time and a half, a short shift is paid at least 2 hours, statutory holidays).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from . import esa
-from .hours import hm
+from .holidays import holiday_pay
+from .hours import HolidayPay, hm
 from .schedule import Shift, minutes_between
 
 
@@ -245,8 +247,46 @@ def minimum_wage(shifts: list[Shift], wages: dict[str, str]) -> list[Finding]:
     return out
 
 
-def check(shifts: list[Shift], wages: dict[str, str] | None = None, rest_week: str = "sunday") -> list[Finding]:
-    """Run every check and return the findings sorted by employee and day."""
+def statutory_holidays(holidays: list[HolidayPay], wages: dict[str, str] | None = None) -> list[Finding]:
+    """ss. 44-46: what each scheduled employee is owed for a statutory holiday, at work or not."""
+    out = []
+    for h in holidays:
+        shift = f"works {hm(h.minutes)}" if h.minutes else "not scheduled"
+        if h.entitled is None:
+            section, message = "s. 44", f"{shift}; statutory holiday pay not settled: {h.reason}"
+        elif not h.entitled:
+            section, message = (
+                "s. 44",
+                f"{shift}; no statutory holiday pay: {h.reason} (paid vacation and sick days count)",
+            )
+        else:
+            if h.average is None:
+                average = f"an average day's pay (amount not known: {h.reason})"
+            elif wages and h.employee in wages:
+                average = f"an average day's pay of {h.amount(Decimal(wages[h.employee]))}"
+            else:
+                average = f"an average day's pay, equal to {hm(round(h.average))} at the regular wage"
+            if h.minutes:
+                over = h.minutes - esa.DAILY_DOUBLE_MIN
+                double = f" and {hm(over)} at double time" if over > 0 else ""
+                section = "s. 46"
+                message = f"works {hm(min(h.minutes, esa.DAILY_DOUBLE_MIN))} at time and a half{double}, plus {average}"
+            else:
+                section, message = "s. 45", f"not scheduled; paid {average}"
+        out.append(Finding("pay", "statutory-holiday", section, h.employee, h.day, f"{h.name}: {message}"))
+    return out
+
+
+def check(
+    shifts: list[Shift],
+    wages: dict[str, str] | None = None,
+    rest_week: str = "sunday",
+    history: Iterable[Shift] = (),
+) -> list[Finding]:
+    """Run every check and return the findings sorted by employee and day.
+
+    ``history`` is used only for statutory holidays, which depend on the 30 days before them.
+    """
     findings = [
         *meal_breaks(shifts),
         *split_shifts(shifts),
@@ -254,5 +294,6 @@ def check(shifts: list[Shift], wages: dict[str, str] | None = None, rest_week: s
         *weekly_rest(shifts, rest_week),
         *minimum_daily_pay(shifts),
         *(minimum_wage(shifts, wages) if wages else []),
+        *statutory_holidays(holiday_pay(shifts, history), wages),
     ]
     return sorted(findings, key=lambda f: (f.employee, f.day, f.rule))
