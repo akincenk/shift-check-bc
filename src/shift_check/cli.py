@@ -84,7 +84,7 @@ def cmd_hours(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="shift-check",
-        description="Check a staff schedule against the BC Employment Standards Act hours of work rules.",
+        description="Check a staff schedule against the BC Employment Standards Act hours of work, overtime and statutory holiday rules.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, func, text in (
