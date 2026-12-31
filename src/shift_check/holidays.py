@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from fractions import Fraction
 
 from . import esa
-from .hours import HolidayPay, split_days, week_start
+from .hours import DaySplit, HolidayPay, split_days, week_start
 from .schedule import Shift, minutes_between
 
 ONE_DAY = timedelta(days=1)
@@ -75,7 +75,7 @@ def _needed_from(holiday: date) -> date:
     average day's pay. A holiday inside the 30 days is a paid day itself, so its own 30 days count too.
     """
     start = week_start(holiday - WINDOW)
-    return min([start, *(_needed_from(p) for p in _between(holiday - WINDOW - ONE_DAY, holiday - ONE_DAY))])
+    return min([start, *(_needed_from(p) for p in _between(holiday - WINDOW, holiday - ONE_DAY))])
 
 
 def _missing(shifts: list[Shift], past: list[Shift], holiday: date) -> str:
@@ -139,6 +139,24 @@ def holiday_pay(shifts: list[Shift], history: Iterable[Shift] = ()) -> list[Holi
     return out
 
 
+def _amount_paid(split: DaySplit, on_holiday: bool, skip: int = 0) -> Fraction:
+    """Pay for one day without overtime, in minutes at the regular wage, leaving out its first ``skip`` minutes."""
+    total = split.regular + split.daily_ot + split.weekly_ot + split.holiday + split.double
+    before_ot = min(total, esa.WEEKLY_COUNTED_PER_DAY_MIN) - split.weekly_ot
+    holiday_rate = Fraction(3, 2) if on_holiday else 0
+    in_order = [
+        (before_ot, holiday_rate or 1),
+        (split.weekly_ot, 0),
+        (split.holiday - before_ot if on_holiday else split.daily_ot, holiday_rate),
+        (split.double, 2 if on_holiday else 0),
+    ]
+    paid = Fraction()
+    for length, rate in in_order:
+        paid += max(length - skip, 0) * rate
+        skip = max(skip - length, 0)
+    return paid
+
+
 def _one(
     employee: str,
     holiday: date,
@@ -156,23 +174,22 @@ def _one(
     window = holiday - WINDOW
     eve = window - ONE_DAY
 
+    past_midnight = minutes.get(eve, 0) > evening[eve]
     paid_holidays = {d for d, h in earlier.items() if h.entitled}
-    unsure = [h for d, h in earlier.items() if eve <= d < holiday and h.entitled is None]
     # "Amount paid" of s. 45(1) in minutes at the regular wage, for each day with wages in the 30 days.
     earned: dict[date, Fraction] = defaultdict(Fraction)
     for day, split in split_days(minutes, paid_holidays).items():
-        if not eve <= day < holiday:
-            continue
-        rate = Fraction(3, 2) if day in paid_holidays else Fraction(1)
-        base = split.holiday if day in paid_holidays else split.regular
-        if day == eve:  # only the time after midnight falls inside the 30 calendar days (guideline, s. 44)
-            if minutes[day] > evening[day]:
-                earned[window] += max(base - evening[day], 0) * rate
-        else:
-            earned[day] += base * rate + (split.double * 2 if day in paid_holidays else 0)
+        if window <= day < holiday:
+            earned[day] += _amount_paid(split, day in paid_holidays)
+        elif day == eve and past_midnight:
+            # Only the time after midnight falls inside the 30 calendar days (guideline for s. 44).
+            earned[window] += _amount_paid(split, day in paid_holidays, evening[day])
     for day in paid_holidays:
         if window <= day < holiday:
             earned[day] += earlier[day].average or 0
+    unsure = [h for d, h in earlier.items() if window <= d < holiday and h.entitled is not False and h.average is None]
+    if past_midnight and eve in earlier and earlier[eve].entitled is None:
+        unsure.append(earlier[eve])
 
     count, enough = len(earned), esa.HOLIDAY_MIN_DAYS
     entitled: bool | None
@@ -196,8 +213,8 @@ def _one(
         entitled = True
         if missing:
             reason = missing
-        elif unsure or any(earlier[d].average is None for d in paid_holidays if eve <= d < holiday):
-            reason = "an earlier holiday in the 30 days is not settled"
+        elif unsure:
+            reason = f"depends on {unsure[0].name}: {unsure[0].reason}"
         else:
             average = sum(earned.values(), Fraction()) / count
     return HolidayPay(employee, holiday, name, worked, entitled, reason, average)

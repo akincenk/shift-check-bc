@@ -73,7 +73,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_hours(args: argparse.Namespace) -> int:
     shifts = load_schedule(args.schedule)
     wages = load_wages(args.wages) if args.wages else None
-    print(_table(_week_rows(weeks(shifts, wages, holiday_pay(shifts, _load_history(args.history))))))
+    holidays = holiday_pay(shifts, _load_history(args.history))
+    print(_table(_week_rows(weeks(shifts, wages, holidays))))
+    open_ones = [f"{h.employee} {h.day}" for h in holidays if h.entitled is not False and h.average is None]
+    if open_ones:
+        print(f"\nStatutory holiday pay not included (see shift-check check): {', '.join(open_ones)}")
     return 0
 
 

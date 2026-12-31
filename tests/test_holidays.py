@@ -115,6 +115,41 @@ def test_night_shift_into_the_first_of_the_thirty_days():
     assert family_day([old, make_shift("E1", "2027-01-15", "16:00", "24:00"), *fourteen]).entitled is False
 
 
+def test_night_shift_on_a_holiday_31_days_before():
+    # In 2027 Thanksgiving Day is October 11, the day before the 30 days of Remembrance Day start.
+    office = shifts(date(2027, 6, 1), date(2027, 11, 6), {0, 1, 2, 3, 4}, skip={date(2027, 10, 11), date(2027, 10, 12)})
+    week = shifts(date(2027, 11, 8), date(2027, 11, 12))
+    cases = [
+        ("20:00", "08:00", 480 * 1.5),
+        ("20:00", "10:00", 480 * 1.5 + 120 * 2),
+        ("14:00", "04:00", 120 * 1.5 + 120 * 2),
+    ]
+    for start, end, after_midnight in cases:
+        [h] = holiday_pay(week, [*office, make_shift("E1", "2027-10-11", start, end)])
+        # 21 ordinary days from October 13 to November 10, and October 12 with the hours after midnight.
+        assert h.average == pytest.approx((21 * 480 + after_midnight) / 22)
+    # Good Friday 2030 is 31 days before the 30 days of Victoria Day end; its first 8 h are weekly overtime.
+    past = [
+        *shifts(date(2030, 3, 1), date(2030, 4, 12), {0, 1, 2, 3, 4}),
+        *shifts(date(2030, 4, 14), date(2030, 4, 18)),
+        make_shift("E1", "2030-04-19", "22:00", "10:00"),
+        *shifts(date(2030, 4, 22), date(2030, 5, 17), {0, 1, 2, 3, 4}),
+    ]
+    [h] = holiday_pay([make_shift("E1", "2030-05-21", "09:00", "17:00")], past)
+    assert h.day == date(2030, 5, 20) and h.average == pytest.approx((20 * 480 + 240 * 1.5) / 21)
+
+
+def test_unsettled_holiday_31_days_before_does_not_matter():
+    office = shifts(date(2027, 6, 1), date(2027, 11, 5), {0, 1, 2, 3, 4}, employee="E2")
+    hired = shifts(date(2027, 9, 20), date(2027, 11, 5), {0, 1, 2, 3, 4}, skip={date(2027, 10, 11)})
+    [h] = holiday_pay(shifts(date(2027, 11, 8), date(2027, 11, 12)), [*office, *hired])
+    assert (h.entitled, h.average) == (True, 480)
+    # It does when they worked that day past midnight, because the rate of those hours is not known.
+    night = make_shift("E1", "2027-10-11", "20:00", "08:00")
+    [h] = holiday_pay(shifts(date(2027, 11, 8), date(2027, 11, 12)), [*office, *hired, night])
+    assert (h.entitled, h.average) == (True, None) and "depends on Thanksgiving Day" in h.reason
+
+
 def test_overtime_is_left_out_of_the_average():
     old = shifts(date(2027, 1, 10), date(2027, 1, 30), {0, 1, 2, 3, 4})
     long_days = shifts(date(2027, 1, 31), date(2027, 2, 14), {0, 1, 2, 3, 4}, end="20:00")
@@ -173,7 +208,11 @@ def test_missing_history_is_not_a_no():
     others = shifts(date(2026, 11, 22), date(2026, 12, 26), employee="E2")
     hired = [*others, *shifts(date(2026, 12, 1), date(2026, 12, 26), skip={date(2026, 12, 25)})]
     [h] = holiday_pay(shifts(date(2026, 12, 27), date(2027, 1, 2)), hired)
-    assert h.entitled is True and h.average is None and "earlier holiday" in h.reason
+    assert (
+        h.entitled is True
+        and h.average is None
+        and "depends on Christmas Day: first shift on file is 2026-12-01" in h.reason
+    )
     # A forgotten file between the history and the schedule.
     old = shifts(date(2026, 11, 22), date(2026, 12, 10), {0, 1})
     [h] = holiday_pay(shifts(date(2026, 12, 27), date(2027, 1, 2)), old)
@@ -206,6 +245,7 @@ def test_example_files(examples, capsys):
     assert main(["check", *args, "--format", "json", "--wages", str(examples / "holiday-wages.csv")]) == 0
     assert '"holiday_pay": "160.00"' in capsys.readouterr().out
     assert main(["hours", *args]) == 0
+    assert "not included (see shift-check check): S06 2027-01-01\n" in capsys.readouterr().out
 
 
 def test_bad_history_names_the_file(examples, write, capsys):

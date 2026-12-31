@@ -82,7 +82,7 @@ PAY        S04           2027-01-01  s. 44     New Year's Day: not scheduled; no
 PAY        S06           2027-01-01  s. 44     New Year's Day: works 8 h; statutory holiday pay not settled: first shift on file is 2026-12-08; entitled only if employed since 2026-12-02
 ```
 
-(four of the six lines). Without enough history the line says from which date shifts are needed, and the hours and pay table treats the day like any other. Where the entitlement and the amount are known, the table pays the day under s. 46 and has a `holiday pay` column with the average day's pay, which is part of the gross pay. History rows from the first day of the schedule on are ignored.
+(four of the six lines). Without enough history the line says from which date shifts are needed. The hours and pay table pays holiday work under s. 46 once the entitlement is known, and like any other day until then. The average day's pay has its own `holiday pay` column and is part of the gross pay when the amount is known; `shift-check hours` ends with a list of the people whose amount is not included. History rows from the first day of the schedule on are ignored.
 
 ### Schedule file
 
@@ -113,7 +113,7 @@ Some rules need a choice where the Act does not spell out the detail. The choice
 - **Split shift.** The Act does not define it. Here, parts on the same day with less than 8 hours between them form one split shift. With 8 hours or more between them they are two shifts, and s. 36(2) is met.
 - **Short breaks.** A break under 30 minutes is not a meal break, so the 5-hour count does not restart at it. The time is still taken off the hours worked, because the file says it is unpaid.
 - **Statutory holidays.** The dates follow s. 1 and the province's [guideline for s. 44](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-5-section-44), from 2023 on. A night shift belongs to the holiday if it starts on it. Time worked after midnight on the first of the 30 days counts. Holiday hours count towards the 40-hour week, but an hour that is both holiday work and weekly overtime is paid at time and a half once ([guideline for s. 40](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-4-section-40)).
-- **Average day's pay.** Pay for the 30 days before the holiday without overtime, divided by the days worked. An earlier statutory holiday in those 30 days counts as a paid day, and the time and a half for working on it counts as statutory holiday pay, not as overtime. All days use the wage in the `--wages` file.
+- **Average day's pay.** Pay for the 30 days before the holiday without overtime, divided by the days worked. An earlier statutory holiday in those 30 days counts as a paid day, and the time and a half for working on it counts as statutory holiday pay, except for hours that are also over 40 in the week, which are weekly overtime. All days use the wage in the `--wages` file.
 - **30 days of employment.** The files hold shifts, not hiring dates. A first shift at least 30 days before the holiday settles it. Otherwise the line says since when the person must have been employed.
 - **Meal breaks on call.** If staff must stay available during a meal break, s. 32(2) says it counts as time worked. Leave such breaks out of the `breaks` column.
 
