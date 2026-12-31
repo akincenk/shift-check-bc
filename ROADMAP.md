@@ -2,9 +2,9 @@
 
 Planned work after the first version, roughly in order. Estimates are for one person and include tests and docs. Each item has a GitHub issue. Any new rule must cite the section of the Employment Standards Act or Regulation it comes from, checked on BC Laws. Total: about 29 hours.
 
-Done: #3 rest period week start.
+Done: #1 statutory holidays, #3 rest period week start.
 
-## 1. Statutory holidays (4 h)
+## 1. Statutory holidays (4 h), done
 
 Add the statutory holidays listed in s. 1 of the Act (New Year's Day through Christmas Day) with their dates per year, and flag work on them. Implement eligibility and pay from Part 5 of the Act, quoting each section from BC Laws in the code. Eligibility depends on past shifts, so accept an optional history file.
 

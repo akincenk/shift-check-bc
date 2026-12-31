@@ -1,6 +1,6 @@
-"""Numbers from the BC Employment Standards Act, Part 4 (hours of work and overtime).
+"""Numbers from the BC Employment Standards Act, Parts 4 (hours of work and overtime) and 5 (statutory holidays).
 
-Source: Employment Standards Act, RSBC 1996, c. 113, ss. 1, 32-36 and 40, on bclaws.gov.bc.ca.
+Source: Employment Standards Act, RSBC 1996, c. 113, ss. 1, 32-36, 40 and 44-46, on bclaws.gov.bc.ca.
 Minimum wage: BC government news releases 2025LBR0017-000500 and 2026LBR0021-000581.
 """
 
@@ -19,6 +19,9 @@ DAILY_OT_MIN = 8 * 60  # s. 40(1)(a): time and a half over 8 hours a day
 DAILY_DOUBLE_MIN = 12 * 60  # s. 40(1)(b): double time over 12 hours a day
 WEEKLY_OT_MIN = 40 * 60  # s. 40(2): time and a half over 40 hours a week
 WEEKLY_COUNTED_PER_DAY_MIN = 8 * 60  # s. 40(3): only the first 8 hours of each day count towards the 40
+HOLIDAY_WINDOW_DAYS = 30  # s. 44: employed for 30 calendar days before the holiday; s. 45(1): the days averaged
+HOLIDAY_MIN_DAYS = 15  # s. 44(a): worked or earned wages for 15 of those 30 days
+# s. 46(a), (b): holiday work is time and a half up to 12 hours and double time after, the same 12 as DAILY_DOUBLE_MIN
 
 # General minimum wage per hour, by the date it took effect. Add new rates at the end.
 MINIMUM_WAGE: list[tuple[date, Decimal]] = [

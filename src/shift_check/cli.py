@@ -9,18 +9,29 @@ import sys
 from dataclasses import asdict
 
 from .checks import WEEK_DAYS, check
+from .holidays import holiday_pay
 from .hours import hm, weeks
-from .schedule import ScheduleError, load_schedule, load_wages
+from .schedule import ScheduleError, Shift, load_schedule, load_wages
 
 NOTICE = "Planning aid only, not legal advice. Exclusions, variances and averaging agreements are not covered."
 
 
+def _load_history(path: str | None) -> list[Shift]:
+    if not path:
+        return []
+    try:
+        return load_schedule(path)
+    except ScheduleError as exc:
+        raise ScheduleError([f"history file: {e}" for e in exc.errors]) from None
+
+
 def _week_rows(week_list) -> list[list[str]]:
-    rows = [["employee", "week of", "total", "regular", "1.5x", "2x", "gross pay"]]
+    with_holidays = any(w.holiday_pay is not None for w in week_list)
+    rows = [["employee", "week of", "total", "regular", "1.5x", "2x", "holiday pay", "gross pay"]]
     for w in week_list:
-        pay = "" if w.pay is None else f"{w.pay}"
-        rows.append([w.employee, str(w.start), hm(w.minutes), hm(w.regular), hm(w.time_and_half), hm(w.double), pay])
-    return rows
+        money = ["" if x is None else f"{x}" for x in (w.holiday_pay, w.pay)]
+        rows.append([w.employee, str(w.start), hm(w.minutes), hm(w.regular), hm(w.time_and_half), hm(w.double), *money])
+    return rows if with_holidays else [r[:-2] + r[-1:] for r in rows]
 
 
 def _table(rows: list[list[str]]) -> str:
@@ -31,14 +42,18 @@ def _table(rows: list[list[str]]) -> str:
 def cmd_check(args: argparse.Namespace) -> int:
     shifts = load_schedule(args.schedule)
     wages = load_wages(args.wages) if args.wages else None
-    findings = check(shifts, wages, args.rest_week)
-    week_list = weeks(shifts, wages)
+    history = _load_history(args.history)
+    findings = check(shifts, wages, args.rest_week, history)
+    week_list = weeks(shifts, wages, holiday_pay(shifts, history))
     violations = sum(1 for f in findings if f.kind == "violation")
     if args.format == "json":
         data = {
             "findings": [asdict(f) | {"day": str(f.day)} for f in findings],
             "weeks": [
-                asdict(w) | {"start": str(w.start), "pay": None if w.pay is None else str(w.pay)} for w in week_list
+                asdict(w)
+                | {"start": str(w.start)}
+                | {k: None if v is None else str(v) for k, v in (("pay", w.pay), ("holiday_pay", w.holiday_pay))}
+                for w in week_list
             ],
         }
         sys.stdout.write(json.dumps(data, indent=2) + "\n")
@@ -58,7 +73,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_hours(args: argparse.Namespace) -> int:
     shifts = load_schedule(args.schedule)
     wages = load_wages(args.wages) if args.wages else None
-    print(_table(_week_rows(weeks(shifts, wages))))
+    holidays = holiday_pay(shifts, _load_history(args.history))
+    print(_table(_week_rows(weeks(shifts, wages, holidays))))
+    open_ones = [f"{h.employee} {h.day}" for h in holidays if h.entitled is not False and h.average is None]
+    if open_ones:
+        print(f"\nStatutory holiday pay not included (see shift-check check): {', '.join(open_ones)}")
     return 0
 
 
@@ -75,6 +94,10 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=text)
         p.add_argument("schedule", help="CSV with employee, date, start, end, optional breaks")
         p.add_argument("--wages", help="CSV with employee, hourly_wage (enables pay and minimum wage checks)")
+        p.add_argument(
+            "--history",
+            help="CSV like the schedule with the shifts worked before it, for statutory holiday pay",
+        )
         if name == "check":
             p.add_argument("--format", choices=["text", "csv", "json"], default="text")
             p.add_argument(
