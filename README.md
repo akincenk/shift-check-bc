@@ -3,7 +3,7 @@
 [![CI](https://github.com/akincenk/shift-check-bc/actions/workflows/ci.yml/badge.svg)](https://github.com/akincenk/shift-check-bc/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/akincenk/shift-check-bc/badge)](https://scorecard.dev/viewer/?uri=github.com/akincenk/shift-check-bc)
 
-Check a staff schedule against the hours of work and overtime rules of the British Columbia Employment Standards Act before you post it. It reads the schedule from a CSV file. It lists every shift that breaks a rule or costs extra pay, with the section of the Act it comes from, and shows each person's weekly hours split into regular time, time and a half and double time.
+Check a staff schedule against the hours of work, overtime and statutory holiday rules of the British Columbia Employment Standards Act before you post it. It reads the schedule from a CSV file. It lists every shift that breaks a rule or costs extra pay, with the section of the Act it comes from, and shows each person's weekly hours split into regular time, time and a half and double time.
 
 This is a planning aid, not legal advice. See [What it does not cover](#what-it-does-not-cover).
 
@@ -22,6 +22,8 @@ Store managers, shift supervisors and small business owners in BC who build sche
 | 32 consecutive hours free each week, or time and a half for work in that period | s. 36(1) | pay |
 | time and a half over 8 hours a day, double time over 12 | s. 40(1) | hours table |
 | time and a half over 40 hours a week, counting only the first 8 hours of each day | s. 40(2), (3) | hours table |
+| 1.5x up to 12 hours and 2x after for work on a statutory holiday, plus an average day's pay | ss. 44, 46 | pay |
+| an average day's pay for a statutory holiday off | ss. 44, 45 | pay |
 | hourly wage at least the general minimum wage on the day worked (with `--wages`) | s. 16 | violation |
 
 `violation` means the schedule should be changed. `pay` means it is allowed but costs extra or sets a pay floor.
@@ -65,6 +67,23 @@ E103      2026-11-15  45 h         40 h         5 h         0 h  855.00
 
 The exit code is `0` when there are no violations, `1` when there are, and `2` for bad input, so it can run in a script or a CI job that checks a schedule file. `--format csv` and `--format json` give machine-readable output. `shift-check hours` prints only the weekly table.
 
+### Statutory holidays
+
+A statutory holiday in the weeks of the schedule gets one line per scheduled person, whether they work that day or not. Who is entitled, and to how much, depends on the 30 days before it, so give the shifts already worked with `--history`, a file in the same format:
+
+```sh
+shift-check check examples/holiday-week.csv --history examples/holiday-history.csv --wages examples/holiday-wages.csv
+```
+
+```text
+PAY        S01           2027-01-01  s. 46     New Year's Day: works 8 h at time and a half, plus an average day's pay of 160.00
+PAY        S02           2027-01-01  s. 45     New Year's Day: not scheduled; paid an average day's pay of 172.00
+PAY        S04           2027-01-01  s. 44     New Year's Day: not scheduled; no statutory holiday pay: 8 of the 30 days before it have work or pay on file, 15 are needed (paid vacation and sick days count)
+PAY        S06           2027-01-01  s. 44     New Year's Day: works 8 h; statutory holiday pay not settled: first shift on file is 2026-12-08; entitled only if employed since 2026-12-02
+```
+
+(four of the six lines). Without enough history the line says from which date shifts are needed, and the hours and pay table treats the day like any other. Where the entitlement and the amount are known, the table pays the day under s. 46 and has a `holiday pay` column with the average day's pay, which is part of the gross pay. History rows from the first day of the schedule on are ignored.
+
 ### Schedule file
 
 ```csv
@@ -93,16 +112,20 @@ Some rules need a choice where the Act does not spell out the detail. The choice
 - **Day and week.** Hours count towards the day the shift starts, following the definition of "day" for shifts over midnight. Overtime weeks start on Sunday, as the definition of "week" says for overtime. For s. 36 the Act lets the week start on any day, so the weekly rest check uses Sunday weeks unless `--rest-week` says otherwise. A shift that runs into the week from the week before counts up to the edge of the week, and time outside the schedule file counts as free. `--rest-week rolling` is the strictest reading: every run of 7 days must have 32 hours free.
 - **Split shift.** The Act does not define it. Here, parts on the same day with less than 8 hours between them form one split shift. With 8 hours or more between them they are two shifts, and s. 36(2) is met.
 - **Short breaks.** A break under 30 minutes is not a meal break, so the 5-hour count does not restart at it. The time is still taken off the hours worked, because the file says it is unpaid.
+- **Statutory holidays.** The dates follow s. 1 and the province's [guideline for s. 44](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-5-section-44), from 2023 on. A night shift belongs to the holiday if it starts on it. Time worked after midnight on the first of the 30 days counts. Holiday hours count towards the 40-hour week, but an hour that is both holiday work and weekly overtime is paid at time and a half once ([guideline for s. 40](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-4-section-40)).
+- **Average day's pay.** Pay for the 30 days before the holiday without overtime, divided by the days worked. An earlier statutory holiday in those 30 days counts as a paid day, and the time and a half for working on it counts as statutory holiday pay, not as overtime. All days use the wage in the `--wages` file.
+- **30 days of employment.** The files hold shifts, not hiring dates. A first shift at least 30 days before the holiday settles it. Otherwise the line says since when the person must have been employed.
 - **Meal breaks on call.** If staff must stay available during a meal break, s. 32(2) says it counts as time worked. Leave such breaks out of the `breaks` column.
 
 ## What it does not cover
 
 - Occupations that are excluded from these rules or have their own rules in the Employment Standards Regulation, and anyone covered by a collective agreement with different terms.
 - Averaging agreements (s. 37) and variances granted by the Director.
-- Statutory holidays, vacation pay and the emergency exception to s. 36(2).
+- Vacation pay and the emergency exception to s. 36(2).
+- For statutory holidays: another day off agreed instead of the holiday (s. 48), managers, who are excluded from Part 5 (s. 36 of the Regulation), paid vacation and sick days in the 30 days, which are not in a shift file but count, and people who are not on the schedule at all. The pay floors of s. 34 and s. 36(1) are listed but are not in the gross pay or the average.
 - Reporting pay when a shift is cut short on the day (s. 34(2), (3)). The tool checks the schedule, not what happened.
 
-Check the [Employment Standards Branch](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards) for anything outside these limits. Several of them are planned in [ROADMAP.md](ROADMAP.md).
+Check the [Employment Standards Branch](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards) for anything outside these limits. Some of them are planned in [ROADMAP.md](ROADMAP.md).
 
 ## Code layout
 
@@ -110,7 +133,8 @@ Check the [Employment Standards Branch](https://www2.gov.bc.ca/gov/content/emplo
 | --- | --- |
 | `src/shift_check/esa.py` | the numbers from the Act and the minimum wage table, each with its section |
 | `src/shift_check/schedule.py` | `Shift`, CSV loading, night shifts, breaks, overlap check |
-| `src/shift_check/hours.py` | daily and weekly overtime split (s. 40) and gross pay with `Decimal` |
+| `src/shift_check/hours.py` | daily and weekly overtime split (s. 40), holiday work (s. 46) and gross pay with `Decimal` |
+| `src/shift_check/holidays.py` | statutory holiday dates, entitlement and an average day's pay (ss. 44 and 45) |
 | `src/shift_check/checks.py` | one function per rule, each returning `Finding`s |
 | `src/shift_check/cli.py` | the `shift-check` command |
 
