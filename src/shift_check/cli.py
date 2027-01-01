@@ -44,7 +44,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     wages = load_wages(args.wages) if args.wages else None
     history = _load_history(args.history)
     findings = check(shifts, wages, args.rest_week, history)
-    week_list = weeks(shifts, wages, holiday_pay(shifts, history))
+    week_list = weeks(shifts, wages, holiday_pay(shifts, history), history)
     violations = sum(1 for f in findings if f.kind == "violation")
     if args.format == "json":
         data = {
@@ -73,8 +73,9 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_hours(args: argparse.Namespace) -> int:
     shifts = load_schedule(args.schedule)
     wages = load_wages(args.wages) if args.wages else None
-    holidays = holiday_pay(shifts, _load_history(args.history))
-    print(_table(_week_rows(weeks(shifts, wages, holidays))))
+    history = _load_history(args.history)
+    holidays = holiday_pay(shifts, history)
+    print(_table(_week_rows(weeks(shifts, wages, holidays, history))))
     open_ones = [f"{h.employee} {h.day}" for h in holidays if h.entitled is not False and h.average is None]
     if open_ones:
         print(f"\nStatutory holiday pay not included (see shift-check check): {', '.join(open_ones)}")
@@ -97,7 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--wages", help="CSV with employee, hourly_wage (enables pay and minimum wage checks)")
         p.add_argument(
             "--history",
-            help="CSV like the schedule with the shifts worked before it, for statutory holiday pay",
+            help="CSV like the schedule with the shifts worked before it, "
+            "for rest, weekly overtime and statutory holiday pay",
         )
         if name == "check":
             p.add_argument("--format", choices=["text", "csv", "json"], default="text")

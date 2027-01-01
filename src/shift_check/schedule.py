@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -64,6 +65,12 @@ class Shift:
 
 def minutes_between(a: datetime, b: datetime) -> int:
     return int((b - a).total_seconds() // 60)
+
+
+def worked_before(shifts: list[Shift], history: Iterable[Shift]) -> list[Shift]:
+    """The shifts of ``history`` that start before the first day of the schedule, which has the later ones itself."""
+    first = min((s.day for s in shifts), default=date.min)
+    return [s for s in history if s.day < first]
 
 
 def parse_time(text: str, end: bool = False) -> timedelta:
