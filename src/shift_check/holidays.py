@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from . import esa
 from .hours import DaySplit, HolidayPay, split_days, week_start
-from .schedule import Shift, minutes_between
+from .schedule import Shift, minutes_between, worked_before
 
 ONE_DAY = timedelta(days=1)
 WINDOW = timedelta(days=esa.HOLIDAY_WINDOW_DAYS)
@@ -119,8 +119,7 @@ def holiday_pay(shifts: list[Shift], history: Iterable[Shift] = ()) -> list[Holi
     """
     if not shifts:
         return []
-    first = min(s.day for s in shifts)
-    past = [s for s in history if s.day < first]
+    past = worked_before(shifts, history)
     reported = _reported(shifts, past)
     if not reported:
         return []

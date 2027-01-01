@@ -63,13 +63,28 @@ E102      2026-11-15  17 h 30 min  16 h 30 min  1 h         0 h  328.50
 E103      2026-11-15  45 h         40 h         5 h         0 h  855.00
 ```
 
-`--rest-week` sets the day the week starts for the 32-hour weekly rest check (`sunday` by default, any day from `monday` to `saturday`), or `rolling` to check every 7 days in a row that start at midnight within the schedule and report the worst one per person.
+`--rest-week` sets the day the week starts for the 32-hour weekly rest check (`sunday` by default, any day from `monday` to `saturday`), or `rolling` to check every 7 days in a row that start at midnight within the schedule and report the worst one per person. With `--history`, `rolling` also checks the 7-day runs that start in the history and reach the person's first scheduled shift.
 
 The exit code is `0` when there are no violations, `1` when there are, and `2` for bad input, so it can run in a script or a CI job that checks a schedule file. `--format csv` and `--format json` give machine-readable output. `shift-check hours` prints only the weekly table.
 
+### Shifts worked before the schedule
+
+`--history` takes a file in the same format with the shifts already worked. Give it when the schedule starts in the middle of a week or right after a late shift:
+
+```sh
+shift-check check schedule.csv --history history.csv
+```
+
+- The first shift of each person is compared with their last one in the history (s. 36(2)).
+- Days already worked count towards the 40 hours of that week (s. 40(2)) and the 32 hours of weekly rest (s. 36(1)).
+- Findings and the hours and pay table are only about the schedule. The table lists the hours and pay of the scheduled days, so three 8-hour days after 32 hours in the history show as 24 hours, 16 of them at 1.5x. A weekly rest finding carries the first day of its week, which can be before the schedule.
+- History rows from the first day of the schedule on are ignored, and people who are only in the history are left out.
+
+The same file settles statutory holiday pay, see below.
+
 ### Statutory holidays
 
-A statutory holiday in the weeks of the schedule gets one line per scheduled person, whether they work that day or not. Who is entitled, and to how much, depends on the 30 days before it, so give the shifts already worked with `--history`, a file in the same format:
+A statutory holiday in the weeks of the schedule gets one line per scheduled person, whether they work that day or not. Who is entitled, and to how much, depends on the 30 days before it, so give those shifts with `--history`:
 
 ```sh
 shift-check check examples/holiday-week.csv --history examples/holiday-history.csv --wages examples/holiday-wages.csv
@@ -82,7 +97,7 @@ PAY        S04           2027-01-01  s. 44     New Year's Day: not scheduled; no
 PAY        S06           2027-01-01  s. 44     New Year's Day: works 8 h; statutory holiday pay not settled: first shift on file is 2026-12-08; entitled only if employed since 2026-12-02
 ```
 
-(four of the six lines). Without enough history the line says from which date shifts are needed. The hours and pay table pays holiday work under s. 46 once the entitlement is known, and like any other day until then. The average day's pay has its own `holiday pay` column and is part of the gross pay when the amount is known; `shift-check hours` ends with a list of the people whose amount is not included. History rows from the first day of the schedule on are ignored.
+(four of the six lines). Without enough history the line says from which date shifts are needed. The hours and pay table pays holiday work under s. 46 once the entitlement is known, and like any other day until then. The average day's pay has its own `holiday pay` column and is part of the gross pay when the amount is known; `shift-check hours` ends with a list of the people whose amount is not included.
 
 ### Schedule file
 
@@ -109,7 +124,7 @@ E102,2026-11-21,15:00,20:00,
 
 Some rules need a choice where the Act does not spell out the detail. The choices are:
 
-- **Day and week.** Hours count towards the day the shift starts, following the definition of "day" for shifts over midnight. Overtime weeks start on Sunday, as the definition of "week" says for overtime. For s. 36 the Act lets the week start on any day, so the weekly rest check uses Sunday weeks unless `--rest-week` says otherwise. A shift that runs into the week from the week before counts up to the edge of the week, and time outside the schedule file counts as free. `--rest-week rolling` is the strictest reading: every run of 7 days must have 32 hours free.
+- **Day and week.** Hours count towards the day the shift starts, following the definition of "day" for shifts over midnight. Overtime weeks start on Sunday, as the definition of "week" says for overtime. For s. 36 the Act lets the week start on any day, so the weekly rest check uses Sunday weeks unless `--rest-week` says otherwise. A shift that runs into the week from the week before counts up to the edge of the week, and time outside the schedule and history files counts as free. `--rest-week rolling` is the strictest reading: every run of 7 days must have 32 hours free.
 - **Split shift.** The Act does not define it. Here, parts on the same day with less than 8 hours between them form one split shift. With 8 hours or more between them they are two shifts, and s. 36(2) is met.
 - **Short breaks.** A break under 30 minutes is not a meal break, so the 5-hour count does not restart at it. The time is still taken off the hours worked, because the file says it is unpaid.
 - **Statutory holidays.** The dates follow s. 1 and the province's [guideline for s. 44](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-5-section-44), from 2023 on. A night shift belongs to the holiday if it starts on it. Time worked after midnight on the first of the 30 days counts. Holiday hours count towards the 40-hour week, but an hour that is both holiday work and weekly overtime is paid at time and a half once ([guideline for s. 40](https://www2.gov.bc.ca/gov/content/employment-business/employment-standards-advice/employment-standards/forms-resources/igm/esa-part-4-section-40)).

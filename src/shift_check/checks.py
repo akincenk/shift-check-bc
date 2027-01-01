@@ -19,7 +19,7 @@ from decimal import Decimal
 from . import esa
 from .holidays import holiday_pay
 from .hours import HolidayPay, hm
-from .schedule import Shift, minutes_between
+from .schedule import Shift, minutes_between, worked_before
 
 
 @dataclass(frozen=True)
@@ -100,15 +100,24 @@ def split_shifts(shifts: list[Shift]) -> list[Finding]:
     return out
 
 
-def rest_between_shifts(shifts: list[Shift]) -> list[Finding]:
-    """s. 36(2): at least 8 consecutive hours free between shifts (not applied in an emergency)."""
+def rest_between_shifts(shifts: list[Shift], history: Iterable[Shift] = ()) -> list[Finding]:
+    """s. 36(2): at least 8 consecutive hours free between shifts (not applied in an emergency).
+
+    The first shift of the schedule is compared with the last one in ``history``.
+    """
     out = []
-    groups = _groups(shifts)
+    past = worked_before(shifts, history)
+    groups = _groups([*past, *shifts])
+    scheduled = {s.day for s in shifts}
     for a, b in zip(groups, groups[1:], strict=False):
-        if a[0].employee != b[0].employee:
+        if a[0].employee != b[0].employee or b[0].day not in scheduled:
             continue
         gap = minutes_between(a[-1].end, b[0].start)
         if gap < esa.REST_BETWEEN_SHIFTS_MIN:
+            if gap < 0:  # only across the two files; overlaps inside one file are refused
+                message = f"starts {b[0].start:%a %H:%M}, before the previous shift ends {a[-1].end:%a %H:%M}"
+            else:
+                message = f"only {hm(gap)} free between {a[-1].end:%a %H:%M} and {b[0].start:%a %H:%M} (needs 8 h)"
             out.append(
                 Finding(
                     "violation",
@@ -116,7 +125,7 @@ def rest_between_shifts(shifts: list[Shift]) -> list[Finding]:
                     "s. 36(2)",
                     b[0].employee,
                     b[0].day,
-                    f"only {hm(gap)} free between {a[-1].end:%a %H:%M} and {b[0].start:%a %H:%M} (needs 8 h)",
+                    message,
                 )
             )
     return out
@@ -126,7 +135,7 @@ WEEK_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 
 def _longest_free(shifts: list[Shift], w_start: datetime, w_end: datetime) -> int:
-    """Longest run of minutes inside [w_start, w_end) not covered by a shift. Time outside the file is free."""
+    """Longest run of minutes inside [w_start, w_end) not covered by a shift. Time outside the files is free."""
     cursor, longest = w_start, 0
     for shift in sorted(shifts, key=lambda s: s.start):
         if shift.end <= w_start or shift.start >= w_end:
@@ -136,26 +145,31 @@ def _longest_free(shifts: list[Shift], w_start: datetime, w_end: datetime) -> in
     return max(longest, minutes_between(cursor, w_end) if cursor < w_end else 0)
 
 
-def weekly_rest(shifts: list[Shift], week: str = "sunday") -> list[Finding]:
+def weekly_rest(shifts: list[Shift], week: str = "sunday", history: Iterable[Shift] = ()) -> list[Finding]:
     """s. 36(1): 32 consecutive hours free each week, or time and a half for work in that period.
 
     For s. 36 the Act lets a week start on any day (s. 1, "week" (c)), so ``week`` is the start day,
     Sunday by default. A shift that runs into the week from the week before counts, cut at the edge.
     ``week="rolling"`` checks every 7 days starting at midnight within the schedule and reports the
-    worst one per person.
+    worst one per person. Shifts in ``history`` count in every week that also has work from the schedule;
+    the rolling weeks then start up to 6 days before the person's first scheduled shift.
     """
+    past = worked_before(shifts, history)
+    by_employee: dict[str, list[Shift]] = defaultdict(list)
+    for shift in [*past, *shifts]:
+        by_employee[shift.employee].append(shift)
     if week == "rolling":
-        return _weekly_rest_rolling(shifts)
+        return _weekly_rest_rolling(shifts, past, by_employee)
     first_day = WEEK_DAYS.index(week)
-    by_week: dict[tuple[str, date], list[Shift]] = defaultdict(list)
+    scheduled_weeks: set[tuple[str, date]] = set()
     for shift in shifts:
         last = (shift.end - timedelta(minutes=1)).date()
         for day in {shift.day, last}:
-            by_week[(shift.employee, day - timedelta(days=(day.weekday() - first_day) % 7))].append(shift)
+            scheduled_weeks.add((shift.employee, day - timedelta(days=(day.weekday() - first_day) % 7)))
     out = []
-    for (employee, start), items in sorted(by_week.items()):
+    for employee, start in sorted(scheduled_weeks):
         w_start = datetime.combine(start, datetime.min.time())
-        longest = _longest_free(items, w_start, w_start + timedelta(days=7))
+        longest = _longest_free(by_employee[employee], w_start, w_start + timedelta(days=7))
         if longest < esa.WEEKLY_REST_MIN:
             out.append(
                 Finding(
@@ -171,17 +185,19 @@ def weekly_rest(shifts: list[Shift], week: str = "sunday") -> list[Finding]:
     return out
 
 
-def _weekly_rest_rolling(shifts: list[Shift]) -> list[Finding]:
+def _weekly_rest_rolling(shifts: list[Shift], past: list[Shift], by_employee: dict[str, list[Shift]]) -> list[Finding]:
     if not shifts:
         return []
     first = min(s.day for s in shifts)
     last = max(s.day for s in shifts)
-    starts = [first + timedelta(days=i) for i in range(max((last - first).days - 5, 1))]
-    by_employee: dict[str, list[Shift]] = defaultdict(list)
-    for shift in shifts:
-        by_employee[shift.employee].append(shift)
+    last_start = max(last - timedelta(days=6), first)
+    past_first = min((s.day for s in past), default=first)
     out = []
-    for employee, items in sorted(by_employee.items()):
+    for employee in sorted({s.employee for s in shifts}):
+        items = by_employee[employee]
+        own_first = min(s.day for s in shifts if s.employee == employee)
+        start = min(max(own_first - timedelta(days=6), past_first), first)
+        starts = [start + timedelta(days=i) for i in range((last_start - start).days + 1)]
         free = []
         for day in starts:
             w_start = datetime.combine(day, datetime.min.time())
@@ -285,13 +301,15 @@ def check(
 ) -> list[Finding]:
     """Run every check and return the findings sorted by employee and day.
 
-    ``history`` is used only for statutory holidays, which depend on the 30 days before them.
+    ``history`` holds the shifts worked before the schedule. They count for the rest between shifts, the
+    weekly rest and statutory holidays. Findings are only about the people and weeks in the schedule.
     """
+    history = worked_before(shifts, history)
     findings = [
         *meal_breaks(shifts),
         *split_shifts(shifts),
-        *rest_between_shifts(shifts),
-        *weekly_rest(shifts, rest_week),
+        *rest_between_shifts(shifts, history),
+        *weekly_rest(shifts, rest_week, history),
         *minimum_daily_pay(shifts),
         *(minimum_wage(shifts, wages) if wages else []),
         *statutory_holidays(holiday_pay(shifts, history), wages),

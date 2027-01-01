@@ -10,7 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
 from . import esa
-from .schedule import Shift
+from .schedule import Shift, worked_before
 
 
 def week_start(day: date) -> date:
@@ -85,19 +85,30 @@ def split_days(minutes: dict[date, int], holidays: Iterable[date] = ()) -> dict[
     return out
 
 
-def weeks(shifts: list[Shift], wages: dict[str, str] | None = None, holidays: Iterable[HolidayPay] = ()) -> list[Week]:
+def weeks(
+    shifts: list[Shift],
+    wages: dict[str, str] | None = None,
+    holidays: Iterable[HolidayPay] = (),
+    history: Iterable[Shift] = (),
+) -> list[Week]:
     """One summary per employee and overtime week, in employee and date order.
 
     With ``holidays``, work on a holiday the employee is entitled to is paid under s. 46, and an
     average day's pay is added to the gross pay where it is known.
+
+    Shifts in ``history`` that start before the schedule count towards the 40 hours of their week. Their own
+    hours and pay are not in the summary.
     """
     entitled = [h for h in holidays if h.entitled]
     minutes: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
-    for shift in shifts:
+    for shift in [*worked_before(shifts, history), *shifts]:
         minutes[shift.employee][shift.day] += shift.minutes
+    scheduled = {(s.employee, s.day) for s in shifts}
     result: dict[tuple[str, date], Week] = {}
     for employee, by_day in minutes.items():
         for day, split in split_days(by_day, {h.day for h in entitled if h.employee == employee}).items():
+            if (employee, day) not in scheduled:
+                continue
             start = week_start(day)
             week = result.setdefault((employee, start), Week(employee, start))
             week.minutes += by_day[day]
